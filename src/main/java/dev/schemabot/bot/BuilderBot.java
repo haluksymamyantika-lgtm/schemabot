@@ -18,7 +18,7 @@ import java.util.*;
 
 public class BuilderBot {
     public static boolean active;
-    private static int wait, clock, stuck;
+    private static int wait, clock, stuck, followTicks;
     private static BlockPos target, breaking;
     private static Placement pending;
     private static double bestDistance;
@@ -67,13 +67,11 @@ public class BuilderBot {
         List<BlockPos> todo = todo(client);
         Set<Item> missing = new HashSet<>();
         BlockPos next = null;
-        double best = Double.MAX_VALUE;
         for (BlockPos pos : todo) {
             Item item = SchematicManager.wanted(pos).getBlock().asItem();
             if (Inventory.find(client, item) < 0) { missing.add(item); continue; }
-            // najpierw najniższa warstwa, potem najbliższy blok
-            double score = pos.getY() * 10000.0 + client.player.getPos().squaredDistanceTo(Vec3d.ofCenter(pos));
-            if (score < best) { best = score; next = pos; }
+            // lista jest już ułożona po kolei, bierzemy pierwszy możliwy
+            if (next == null) next = pos;
         }
         if (next != null) { build(client, next); return; }
         if (!missing.isEmpty()) { stop(client, "Brakuje materiałów: " + missingReport(client)); return; }
@@ -91,7 +89,41 @@ public class BuilderBot {
             BlockPos pos = SchematicManager.origin.add(s.offset(i));
             if (!skipped.contains(pos) && !Matcher.matches(client.world.getBlockState(pos), wanted)) out.add(pos);
         }
+        // warstwa po warstwie, rząd po rzędzie, co drugi rząd w przeciwną stronę
+        out.sort(Comparator.<BlockPos>comparingInt(BlockPos::getY)
+                .thenComparingInt(BuilderBot::row)
+                .thenComparingInt(p -> row(p) % 2 == 0 ? along(p) : -along(p)));
         return out;
+    }
+
+    /** Rzędy biegną wzdłuż dłuższego boku schematica. */
+    private static boolean rowsAlongZ() {
+        return SchematicManager.loaded.sizeZ() >= SchematicManager.loaded.sizeX();
+    }
+
+    private static int row(BlockPos p) {
+        BlockPos r = p.subtract(SchematicManager.origin);
+        return rowsAlongZ() ? r.getX() : r.getZ();
+    }
+
+    private static int along(BlockPos p) {
+        BlockPos r = p.subtract(SchematicManager.origin);
+        return rowsAlongZ() ? r.getZ() : r.getX();
+    }
+
+    /** Idzie (kucając) za budowanym rzędem. true = jeszcze w drodze. */
+    private static boolean follow(MinecraftClient client, BlockPos pos) {
+        Vec3d me = client.player.getPos();
+        Vec3d center = Vec3d.ofCenter(pos);
+        // tylko gdy stoimy na budowanej warstwie
+        if (Math.abs(me.y - (pos.getY() + 1)) > 0.6) return false;
+        if (Math.hypot(center.x - me.x, center.z - me.z) <= 1.8 || followTicks++ > 60) return false;
+        Direction dir = rowsAlongZ()
+                ? (row(pos) % 2 == 0 ? Direction.SOUTH : Direction.NORTH)
+                : (row(pos) % 2 == 0 ? Direction.EAST : Direction.WEST);
+        Movement.walkTowards(client, Vec3d.ofCenter(pos.offset(dir.getOpposite())));
+        client.options.sneakKey.setPressed(true);
+        return true;
     }
 
     private static String missingReport(MinecraftClient client) {
@@ -107,6 +139,7 @@ public class BuilderBot {
     private static void retarget(BlockPos pos) {
         target = pos;
         stuck = 0;
+        followTicks = 0;
         bestDistance = Double.MAX_VALUE;
     }
 
@@ -128,6 +161,7 @@ public class BuilderBot {
             return;
         }
         if (standsIn(client, pos)) { escape(client, pos); return; }
+        if (follow(client, pos)) return;
 
         Item item = wanted.getBlock().asItem();
         int slot = Inventory.find(client, item);
