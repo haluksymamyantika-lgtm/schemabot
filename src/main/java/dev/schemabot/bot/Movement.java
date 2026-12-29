@@ -21,7 +21,24 @@ public class Movement {
         client.options.jumpKey.setPressed(client.player.horizontalCollision);
     }
 
+    /** Kucając idzie do celu klawiszami WSAD, niezależnie od tego, gdzie patrzy. */
+    public static void drive(MinecraftClient client, Vec3d goal) {
+        Vec3d d = goal.subtract(client.player.getPos());
+        double yaw = Math.toRadians(client.player.getYaw());
+        double ahead = -Math.sin(yaw) * d.x + Math.cos(yaw) * d.z;
+        double left = Math.cos(yaw) * d.x + Math.sin(yaw) * d.z;
+        client.options.sneakKey.setPressed(true);
+        client.options.jumpKey.setPressed(false);
+        client.options.forwardKey.setPressed(ahead > 0.3);
+        client.options.backKey.setPressed(ahead < -0.3);
+        client.options.leftKey.setPressed(left > 0.3);
+        client.options.rightKey.setPressed(left < -0.3);
+    }
+
     public static void stop(MinecraftClient client) {
+        client.options.backKey.setPressed(false);
+        client.options.leftKey.setPressed(false);
+        client.options.rightKey.setPressed(false);
         client.options.forwardKey.setPressed(false);
         client.options.jumpKey.setPressed(false);
         client.options.sneakKey.setPressed(false);
