@@ -1,0 +1,8 @@
+{
+  "category.schemabot": "SchemaBot",
+  "key.schemabot.gui": "Menu",
+  "key.schemabot.select": "Zaznacz róg",
+  "key.schemabot.up": "Schematic w górę",
+  "key.schemabot.down": "Schematic w dół",
+  "key.schemabot.bot": "Bot start/stop"
+}
