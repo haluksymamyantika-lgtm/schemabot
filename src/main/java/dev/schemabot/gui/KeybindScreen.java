@@ -14,7 +14,7 @@ public class KeybindScreen extends Screen {
     private KeyBinding waiting;
 
     public KeybindScreen(Screen parent) {
-        super(Text.literal("Klawisze (ESC anuluje, DELETE usuwa)"));
+        super(Text.literal("Klawisze (ESC lub DELETE odbindowuje)"));
         this.parent = parent;
     }
 
@@ -43,8 +43,8 @@ public class KeybindScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (waiting == null) return super.keyPressed(keyCode, scanCode, modifiers);
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) { waiting = null; clearAndInit(); }
-        else bind(keyCode == GLFW.GLFW_KEY_DELETE ? InputUtil.UNKNOWN_KEY : InputUtil.fromKeyCode(keyCode, scanCode));
+        boolean unbind = keyCode == GLFW.GLFW_KEY_ESCAPE || keyCode == GLFW.GLFW_KEY_DELETE;
+        bind(unbind ? InputUtil.UNKNOWN_KEY : InputUtil.fromKeyCode(keyCode, scanCode));
         return true;
     }
 
