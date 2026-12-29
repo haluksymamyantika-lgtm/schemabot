@@ -20,6 +20,7 @@ public class BuilderBot {
     public static boolean active;
     private static int wait, clock, stuck, followTicks;
     private static BlockPos target, breaking;
+    private static Vec3d driveGoal;
     private static Placement pending;
     private static double bestDistance;
     private static final Map<BlockPos, Integer> attempts = new HashMap<>();
@@ -32,13 +33,14 @@ public class BuilderBot {
         attempts.clear();
         active = true;
         retarget(null);
-        SchemaBotClient.chat("Start budowania.");
+        SchemaBotClient.chat("Start budowania (wersja 2: stawianie w ruchu).");
     }
 
     public static void stop(MinecraftClient client, String reason) {
         active = false;
         pending = null;
         breaking = null;
+        driveGoal = null;
         Movement.stop(client);
         if (client.interactionManager != null) client.interactionManager.cancelBlockBreaking();
         SchemaBotClient.chat(reason);
@@ -60,6 +62,7 @@ public class BuilderBot {
         if (!active) return;
         if (client.currentScreen != null) { Movement.stop(client); return; }
         if (!client.player.isAlive()) { stop(client, "Gracz nie żyje, stop."); return; }
+        if (driveGoal != null) Movement.drive(client, driveGoal);
         if (wait > 0) { wait--; return; }
         if (pending != null) { finishPlacement(client); return; }
         if (breaking != null) { continueBreaking(client); return; }
@@ -111,19 +114,21 @@ public class BuilderBot {
         return rowsAlongZ() ? r.getZ() : r.getX();
     }
 
-    /** Idzie (kucając) za budowanym rzędem. true = jeszcze w drodze. */
+    /** Idzie za budowanym rzędem i stawia bloki w ruchu. true = cel jeszcze za daleko. */
     private static boolean follow(MinecraftClient client, BlockPos pos) {
         Vec3d me = client.player.getPos();
-        Vec3d center = Vec3d.ofCenter(pos);
         // tylko gdy stoimy na budowanej warstwie
-        if (Math.abs(me.y - (pos.getY() + 1)) > 0.6) return false;
-        if (Math.hypot(center.x - me.x, center.z - me.z) <= 1.8 || followTicks++ > 60) return false;
+        if (Math.abs(me.y - (pos.getY() + 1)) > 0.6 || followTicks++ > 60) {
+            if (driveGoal != null) Movement.stop(client);
+            driveGoal = null;
+            return false;
+        }
         Direction dir = rowsAlongZ()
                 ? (row(pos) % 2 == 0 ? Direction.SOUTH : Direction.NORTH)
                 : (row(pos) % 2 == 0 ? Direction.EAST : Direction.WEST);
-        Movement.walkTowards(client, Vec3d.ofCenter(pos.offset(dir.getOpposite())));
-        client.options.sneakKey.setPressed(true);
-        return true;
+        driveGoal = Vec3d.ofCenter(pos.offset(dir.getOpposite())).add(0, 0.5, 0);
+        Movement.drive(client, driveGoal);
+        return Math.hypot(pos.getX() + 0.5 - me.x, pos.getZ() + 0.5 - me.z) > 2.2;
     }
 
     private static String missingReport(MinecraftClient client) {
@@ -201,7 +206,7 @@ public class BuilderBot {
     }
 
     private static void aim(MinecraftClient client, Placement p) {
-        Movement.stop(client);
+        if (driveGoal == null) Movement.stop(client);
         client.options.sneakKey.setPressed(true);
         client.player.setYaw(p.yaw());
         client.player.setPitch(p.pitch());
@@ -215,7 +220,7 @@ public class BuilderBot {
         client.player.setPitch(pending.pitch());
         client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, pending.hit());
         client.player.swingHand(Hand.MAIN_HAND);
-        client.options.sneakKey.setPressed(false);
+        if (driveGoal == null) client.options.sneakKey.setPressed(false);
         pending = null;
         wait = Math.max(1, Config.INSTANCE.delayTicks);
     }
@@ -282,6 +287,7 @@ public class BuilderBot {
                         .thenComparingDouble(p -> client.player.getPos().squaredDistanceTo(Vec3d.ofCenter(p))))
                 .orElse(null);
         if (next == null) return false;
+        driveGoal = null;
         if (!next.equals(target)) retarget(next);
         startBreaking(client, next);
         return true;
